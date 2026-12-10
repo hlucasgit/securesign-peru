@@ -10,7 +10,8 @@
 
   <ItemGroup>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.10" />
-    <PackageReference Include="PdfSharpCore" Version="1.3.65" />
+    <!-- Fijado en 6.2.4 (MIT); 6.5+ cambió a AGPL-3.0-only (ver SecureSign.Pades.csproj). -->
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
   </ItemGroup>
 
   <PropertyGroup>

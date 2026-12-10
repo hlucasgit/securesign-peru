@@ -1,4 +1,4 @@
-# Hallazgos finales — SecureSign SFD 1.0.0
+# Hallazgos finales — SecureSign SFD 1.0 (corte 2026-12-10)
 
 Registro consolidado de cada hallazgo real identificado en el proceso de preauditoría (dos informes externos más los encontrados por el propio equipo de desarrollo durante la implementación), con su disposición final. "Hallazgo real" significa: un problema confirmado con evidencia (código, prueba, o verificación en vivo), no una sospecha sin confirmar — cuando algo se sospechó y resultó ser un error propio de análisis, también queda registrado como tal (transparencia, no solo resultados favorables).
 
@@ -55,6 +55,7 @@ Registro consolidado de cada hallazgo real identificado en el proceso de preaudi
 | Bug real del SDK JavaScript: `FormData` de Node exige `Blob`, no `Buffer` crudo | Bajo | RUNBOOK 12.47 |
 | Conclusión propia errónea: "la TSL real de INDECOPI no verifica" | N/A (autocorrección) | RUNBOOK 12.38 — era un `new SignedXml(documento)` en vez de `new SignedXml(elementoFirma)`, no un problema de INDECOPI |
 | `marco-legal-peru.md` afirmaba CAdES independiente para "archivos genéricos/lotes" (no implementado); `arquitectura-white-label.md` describía el CORS del Gateway como "política abierta" (desactualizado desde 12.31); manual técnico de integración `.docx` no documentaba `sellosDeArchivo`/sello de tiempo ni los atajos planos del SDK | Bajo (documentación) | RUNBOOK 12.71 |
+| **Advisories NuGet publicados tras el corte de septiembre** (`System.Security.Cryptography.Xml` 8.0.4, `System.Security.Cryptography.Pkcs` 8.0.1 y `SixLabors.ImageSharp` 2.1.13 vía `PdfSharpCore`) — bloqueaban el gate SCA de CI | Alto (dependencias) | RUNBOOK 12.73 — migrado de `PdfSharpCore` a `PDFsharp` 6.2.4 (MIT, sin `ImageSharp`), actualizado `.Xml` 8.0.5 / `.Pkcs` 8.0.2; 0 paquetes vulnerables en 36 proyectos + Firmador Local, 299/299 pruebas en verde |
 
 ## 2. Hallazgos abiertos (con dueño y siguiente paso claro)
 
@@ -69,4 +70,4 @@ Registro consolidado de cada hallazgo real identificado en el proceso de preaudi
 
 ## 3. Lectura para el expediente
 
-De 6 hallazgos abiertos, **2 dependen de una compra externa** (certificado Authenticode, pentest), **2 son decisiones que le corresponden al usuario** (proveedor de vault de secretos, cobertura de OID de más EC acreditadas antes de activar `Exigir`), y **2 son limitaciones aceptadas a propósito, no trabajo pendiente** (IdP externo diferido por ser fuera de alcance v1.0, PKCS#11 en CI bloqueado por toolchain sin binario Windows). Ningún hallazgo abierto es de severidad Crítica — el más alto (Authenticode, pentest) es Alto, y ninguno representa una brecha de diseño sin resolver: todos están, por distintas razones explícitas, fuera del control directo del trabajo de ingeniería de esta sesión.
+De 6 hallazgos abiertos, **2 dependen de una compra externa** (certificado Authenticode, pentest), **2 son decisiones que le corresponden al usuario** (proveedor de vault de secretos, cobertura de OID de más EC acreditadas antes de activar `Exigir`), y **2 son limitaciones aceptadas a propósito, no trabajo pendiente** (IdP externo diferido por ser fuera de alcance v1.0, PKCS#11 en CI bloqueado por toolchain sin binario Windows). Ningún hallazgo abierto es de severidad Crítica.

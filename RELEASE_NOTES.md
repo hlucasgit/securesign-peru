@@ -7,7 +7,17 @@
 **Pruebas**: 299/299 unitarias en verde
 **Alcance de acreditación**: SecureSign SFD 1.0 — firma PAdES de usuario final mediante certificados en DNIe/token PKCS#11, con la clave privada bajo control exclusivo del firmante (CAdES/XAdES independientes, SVA propio, firma remota centralizada y agente automatizado quedan fuera de este alcance v1.0).
 
-Detalle completo, hallazgo por hallazgo con comandos y salidas reales: [`src/backend/RUNBOOK.md`](src/backend/RUNBOOK.md) (68 secciones). Estado de cumplimiento consolidado: [`docs/09-auditoria-final/matriz-final-cumplimiento.md`](docs/09-auditoria-final/matriz-final-cumplimiento.md) — 46/56 controles CUMPLE, 5 PARCIAL, 4 PENDIENTE (todos procura/decisión, ninguno bloqueado por ingeniería), 1 NO APLICA.
+Detalle completo, hallazgo por hallazgo con comandos y salidas reales: [`src/backend/RUNBOOK.md`](src/backend/RUNBOOK.md) (73 secciones en §12). Estado de cumplimiento consolidado: [`docs/09-auditoria-final/matriz-final-cumplimiento.md`](docs/09-auditoria-final/matriz-final-cumplimiento.md) — 47/56 controles CUMPLE, 4 PARCIAL, 4 PENDIENTE, 1 NO APLICA.
+
+## Cambios posteriores al tag `securesign-sfd-v1.0.1` (pendientes de corte `1.0.2`)
+
+Los siguientes cambios están listos para consolidarse en `release/1.0` y etiquetarse como `securesign-sfd-v1.0.2`:
+
+- **SBOM del backend corregido (RUNBOOK 12.69)**: `dotnet-CycloneDX` en Linux publicaba `sbom-backend-bom.json` vacío por rutas `\` en `SecureSign.Backend.slnf`. Corregido y verificado con **120 componentes reales** (también subido retroactivamente al Release `securesign-sfd-v1.0.1`).
+- **PAdES-T/LT/LTA verificado en vivo con DNIe físico real (RUNBOOK 12.70)**: se descubrió y corrigió un descarte silencioso del PDF firmado al exceder el límite de 30 MB de Kestrel por la CRL real de RENIEC (~25 MB); `[RequestSizeLimit(100MB)]` agregado en Documentos y Firma, con los 3 niveles (T/LT/LTA) confirmados por el validador independiente sin consultar red para LT.
+- **Re-auditoría de documentación y manuales `.docx` (RUNBOOK 12.71)**: revisados línea por línea `docs/02-04/06` y ambos manuales Word distribuibles contra el código real.
+- **Soporte de certificados de archivo `.pfx`/`.p12` en Firmador Local (RUNBOOK 12.72)**: vía `SECURESIGN_PFX_PATH` con `EphemeralKeySet`, coexistiendo con tokens PKCS#11/DNIe.
+- **Remediación SCA 2026-12-10 (RUNBOOK 12.73)**: migración de `PdfSharpCore` a `PDFsharp` `6.2.4` (MIT, eliminando `SixLabors.ImageSharp`) + actualización de `System.Security.Cryptography.Xml` (`8.0.5`) y `.Pkcs` (`8.0.2`). 0 paquetes vulnerables en los 36 proyectos del backend y el Firmador Local, 0 advertencias de compilación y 299/299 pruebas unitarias en verde.
 
 ## Qué cambió desde 1.0.0
 

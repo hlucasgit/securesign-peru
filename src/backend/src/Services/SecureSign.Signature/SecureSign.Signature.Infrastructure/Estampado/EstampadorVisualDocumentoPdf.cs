@@ -1,11 +1,12 @@
-using PdfSharpCore.Drawing;
-using PdfSharpCore.Pdf.IO;
+using PdfSharp.Drawing;
+using PdfSharp.Pdf.IO;
+using SecureSign.Pades;
 using SecureSign.Signature.Application.Estampado;
 
 namespace SecureSign.Signature.Infrastructure.Estampado;
 
 /// <summary>
-/// Implementación con PdfSharpCore (MIT) — ver limitaciones deliberadas en
+/// Implementación con PDFsharp 6.2.4 (MIT) — ver limitaciones deliberadas en
 /// IEstampadorVisualDocumento. Solo entiende PDF; cualquier otro tipo de
 /// contenido devuelve <c>null</c> para que el llamador sirva el original.
 /// </summary>
@@ -18,6 +19,8 @@ public sealed class EstampadorVisualDocumentoPdf : IEstampadorVisualDocumento
 
         if (marcas.Count == 0)
             return contenidoOriginal;
+
+        ConfiguradorFuentesPdf.AsegurarResolvedor();
 
         using var entrada = new MemoryStream(contenidoOriginal);
         using var documento = PdfReader.Open(entrada, PdfDocumentOpenMode.Modify);

@@ -1,7 +1,7 @@
 using Xunit;
 
 // Las pruebas de SecureSign.Pades/SecureSign.Tsa usan BouncyCastle
-// (SecureRandom) y PdfSharpCore (cachés estáticos de fuentes), ninguno de
+// (SecureRandom) y PDFsharp (cachés estáticos de fuentes), ninguno de
 // los dos garantiza ser seguro para llamadas concurrentes entre CLASES de
 // prueba distintas — se observaron fallos intermitentes reales (no del
 // código bajo prueba, ya verificado repetidamente en modo secuencial) al

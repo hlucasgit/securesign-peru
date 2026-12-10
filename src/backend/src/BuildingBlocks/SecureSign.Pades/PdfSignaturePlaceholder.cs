@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
-using PdfSharpCore.Drawing;
-using PdfSharpCore.Pdf;
-using PdfSharpCore.Pdf.IO;
+using PdfSharp.Drawing;
+using PdfSharp.Pdf;
+using PdfSharp.Pdf.IO;
 
 namespace SecureSign.Pades;
 
@@ -205,7 +205,7 @@ public static class PdfSignaturePlaceholder
             annots = new PdfArray(documento);
             pagina.Elements.SetValue("/Annots", annots);
         }
-        annots.Elements.Add(widget.Reference);
+        annots.Elements.Add(widget.Reference!);
 
         // ---------- 3. AcroForm en el catálogo (crear o reutilizar) ----------
         bool catalogoTocado = false;
@@ -225,7 +225,7 @@ public static class PdfSignaturePlaceholder
             campos = new PdfArray(documento);
             acroForm.Elements.SetValue("/Fields", campos);
         }
-        campos.Elements.Add(widget.Reference);
+        campos.Elements.Add(widget.Reference!);
 
         // ---------- 4. Serializar SOLO los objetos nuevos/mutados ----------
         var objetosTocados = new List<PdfDictionary> { sigDict, widget, acroForm, pagina };
@@ -238,7 +238,7 @@ public static class PdfSignaturePlaceholder
             long offsetRelativo = bufferObjetos.Length;
             documento.Internals.WriteObject(bufferObjetos, obj);
             bufferObjetos.WriteByte((byte)'\n');
-            var id = obj.Reference.ObjectID;
+            var id = obj.Reference!.ObjectID;
             offsetsPorObjeto.Add((id.ObjectNumber, id.GenerationNumber, longitudOriginal + offsetRelativo));
         }
         byte[] bytesObjetos = bufferObjetos.ToArray();
@@ -259,10 +259,10 @@ public static class PdfSignaturePlaceholder
         // efecto. Por eso, cuando reutilizamos un catálogo ya existente, el
         // /Root se relee directamente del texto del trailer anterior — que
         // SIEMPRE es el formato clásico que este mismo método produce.
-        int maxObjNum = documento.Internals.GetAllObjects().Max(o => o.Reference.ObjectID.ObjectNumber);
+        int maxObjNum = documento.Internals.GetAllObjects().Max(o => o.Reference!.ObjectID.ObjectNumber);
 
         (int ObjNum, int Gen) root = catalogoTocado
-            ? (catalogo.Reference.ObjectID.ObjectNumber, catalogo.Reference.ObjectID.GenerationNumber)
+            ? (catalogo.Reference!.ObjectID.ObjectNumber, catalogo.Reference!.ObjectID.GenerationNumber)
             : EncontrarRootDelTrailer(pdfActual, prevStartXref);
 
         long offsetXref = longitudOriginal + bytesObjetos.LongLength;

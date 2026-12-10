@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using PdfSharpCore.Drawing;
-using PdfSharpCore.Pdf;
+using PdfSharp.Drawing;
+using PdfSharp.Pdf;
+using SecureSign.Pades;
 
 namespace SecureSign.UnitTests.Pades;
 
@@ -15,6 +16,7 @@ internal static class PdfDePruebaHelper
 {
     internal static byte[] CrearPdfMinimo(string texto)
     {
+        ConfiguradorFuentesPdf.AsegurarResolvedor();
         using var documento = new PdfDocument();
         var pagina = documento.AddPage();
         using var graficos = XGraphics.FromPdfPage(pagina);

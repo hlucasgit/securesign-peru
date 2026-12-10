@@ -1,10 +1,10 @@
-# Matriz final de cumplimiento — SecureSign SFD 1.0.0 (Release Candidate)
+# Matriz final de cumplimiento — SecureSign SFD 1.0 (Release Candidate)
 
 Consolida en una sola tabla, por dominio funcional, el resultado de `docs/08-cumplimiento/matriz-cumplimiento-indecopi.md` (que sigue siendo la fuente de trabajo, actualizada hallazgo por hallazgo) y de `src/backend/RUNBOOK.md` (evidencia técnica detallada de cada fila). Este documento es el resumen para expediente — no repite el detalle técnico, apunta a él.
 
 Clasificación pedida para esta fase: **CUMPLE** (hecho y verificado) · **PARCIAL** (implementado con una limitación real y documentada) · **PENDIENTE** (no implementado, o bloqueado) · **NO APLICA** (fuera del alcance de acreditación congelado v1.0).
 
-Corte de este documento: commit `358260d` (2026-09-30), 299/299 pruebas unitarias en verde.
+Corte de este documento: commit `ecc19e7` (actualizado 2026-12-10), 299/299 pruebas unitarias en verde.
 
 ## A. Motor criptográfico y PAdES
 
@@ -14,7 +14,7 @@ Corte de este documento: commit `358260d` (2026-09-30), 299/299 pruebas unitaria
 | Multifirma incremental preservando firmas previas | **CUMPLE** | 12.11 — 20 firmas sucesivas, las 20 siguen válidas tras cada incremento |
 | CMS/CAdES embebido correcto | **CUMPLE** | `CmsBuilder`, bug real de truncamiento encontrado y corregido en 12.15 |
 | Validador independiente (no reutiliza el código que firma) | **CUMPLE** | `SecureSign.Validator` + `POST /api/validador/pdf`, 12.12; visor web propio, 12.20 |
-| PAdES-T/LT/LTA verificado con firma real (no solo software) | **PARCIAL** | Verificado de punta a punta con clave de software (109 pruebas + prueba de integración 12.33); no se ejecutó el flujo LT/LTA completo con el DNIe físico en esta sesión (sí se hizo una firma simple real con DNIe, 12.61, pero por un camino que no pasa por LT/LTA) |
+| PAdES-T/LT/LTA verificado con firma real (no solo software) | **CUMPLE** | Verificado de punta a punta con el DNIe físico real (12.70) — encontró y corrigió un hallazgo real (PDF con DSS descartado en silencio por un límite de tamaño de petición faltante); validador independiente confirma los tres niveles (T/LT/LTA) contra el certificado real de RENIEC, sin consultar red para LT |
 
 ## B. Confianza IOFE (cadena, TSL, CRL, OCSP, revocación, política)
 
@@ -63,8 +63,8 @@ Corte de este documento: commit `358260d` (2026-09-30), 299/299 pruebas unitaria
 | Gate de PR obligatorio + 5 checks de CI en verde para `main`/`release/*` | **CUMPLE** | 12.59, sin bypass ni para el propietario |
 | Secret scanning dedicado (Gitleaks) | **CUMPLE** | 12.42 |
 | SAST (CodeQL) | **CUMPLE** | 12.19/12.43 — encontró y corrigió que el repositorio privado invalidaba el gate |
-| SCA (dependencias vulnerables) | **CUMPLE** | 12.19 — sin hallazgos en 34 proyectos |
-| SBOM (CycloneDX) por build | **CUMPLE** | 12.18 |
+| SCA (dependencias vulnerables) | **CUMPLE** | 12.19 + 12.73 — gate SCA activo en CI; hallazgo del 2026-12-10 (`System.Security.Cryptography.Xml` 8.0.4, `.Pkcs` 8.0.1 y `SixLabors.ImageSharp` 2.1.13) remediado migrando a `PDFsharp` 6.2.4 (MIT, sin `ImageSharp`) y subiendo `.Xml` 8.0.5 / `.Pkcs` 8.0.2: 0 paquetes vulnerables en los 36 proyectos del backend y en el Firmador Local |
+| SBOM (CycloneDX) por build | **CUMPLE** | 12.18 — **hallazgo real** (12.69): el SBOM del backend se publicaba vacío en CI desde que se introdujo (bug de `dotnet-CycloneDX` con rutas `\` de un `.slnf` en Linux, nunca fallaba el paso); corregido y verificado con 120 componentes reales, re-subido al Release v1.0.1 |
 | Evidencia (SBOM/manifiesto/instalador) permanente por release, no solo 90 días de Actions | **CUMPLE** | 12.65 — assets del Release vía `gh release upload --clobber`, verificado en vivo contra `securesign-sfd-v1.0.0` real; el disparo automático por push de tag aún no se ejecutó de punta a punta (ver alcance no cubierto en el RUNBOOK) |
 | Ramas protegidas contra force-push/borrado | **CUMPLE** | 12.44 |
 
@@ -94,14 +94,14 @@ Corte de este documento: commit `358260d` (2026-09-30), 299/299 pruebas unitaria
 | Nombre del repositorio GitHub | **CUMPLE** | 12.62 — `hlucasgit/securesign-peru` |
 | SDKs (.NET/JS/Python) funcionales contra la API real | **CUMPLE** | 12.47 (bug real de SDK JS encontrado y corregido) + 12.67 (atajos planos agregados sobre el agrupado por recurso, a pedido explícito del usuario) — ambos estilos disponibles, `docs/05-integracion/sdk/README.md` |
 | Manuales de usuario, administrador e integración | **CUMPLE** | `docs/08-cumplimiento/manual-*.md` |
-| Auditoría documentación-vs-código | **PARCIAL** | 12.55 — 8 fuentes principales corregidas; manuales `.docx` distribuibles y `docs/02-04/06` sin re-auditar línea por línea con agente dedicado |
+| Auditoría documentación-vs-código | **CUMPLE** | 12.55 (8 fuentes principales corregidas) + 12.71 (`docs/02-04/06` y manuales `.docx` distribuibles re-auditados línea por línea contra el código real; limitación documentada: sin render visual en Word/LibreOffice) |
 
 ## I. Release y control de cambios
 
 | Control | Estado | Evidencia (RUNBOOK) |
 |---|---|---|
 | `main` verde de forma sostenida | **CUMPLE** | Historial de runs de CI |
-| `release/1.0` sincronizado con `main` | **CUMPLE** | 12.60, vía PR (no push directo) |
+| `release/1.0` sincronizado con `main` | **PARCIAL** | 12.60 (sincronizado vía PR hasta `a76213b` / `securesign-sfd-v1.0.1`); al 2026-12-10 `main` tiene los commits posteriores (#22–#26) más la remediación SCA (12.73) pendientes de PR hacia `main` y sincronización hacia `release/1.0` |
 | Build reproducible | **CUMPLE** | Documentado en cada fase de este RUNBOOK |
 | Expediente para INDECOPI (10 carpetas, fecha/versión/hash/responsable por evidencia) | **CUMPLE** | 12.68 — `scripts/Generar-Expediente.ps1`, generado bajo demanda desde las fuentes reales (nunca una copia estática); verificado en vivo, 27 archivos reales catalogados, incluida una corrida real de `dotnet test` y el SBOM real descargado del Release |
 
@@ -118,9 +118,9 @@ Conteo real de las 56 filas de las 10 secciones anteriores (A–J):
 
 | Clasificación | Filas |
 |---|---|
-| CUMPLE | 46 |
-| PARCIAL | 5 |
+| CUMPLE | 47 |
+| PARCIAL | 4 |
 | PENDIENTE | 4 |
 | NO APLICA | 1 |
 
-Las 4 filas PENDIENTE son, sin excepción, procura o decisión de negocio (certificado Authenticode, pentest externo, vault de secretos, endpoint de administración) — ninguna requiere ingeniería adicional para empezar a resolverse, solo una decisión o una compra por parte del usuario.
+Las 4 filas PENDIENTE son, sin excepción, procura o decisión de negocio (certificado Authenticode, pentest externo, vault de secretos, endpoint de administración). De las 4 filas PARCIAL, 1 es operativa de cierre de release (sincronizar `main` → `release/1.0` vía PR y cortar `1.0.2`) y las otras 3 son limitaciones documentadas/decisión de cobertura (`GET /api/salud/tsl` sin OpenTelemetry, `Exigir=false` hasta cubrir más EC acreditadas, PKCS#11 automatizado solo local).

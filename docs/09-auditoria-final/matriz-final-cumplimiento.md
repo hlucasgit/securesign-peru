@@ -4,7 +4,7 @@ Consolida en una sola tabla, por dominio funcional, el resultado de `docs/08-cum
 
 Clasificación pedida para esta fase: **CUMPLE** (hecho y verificado) · **PARCIAL** (implementado con una limitación real y documentada) · **PENDIENTE** (no implementado, o bloqueado) · **NO APLICA** (fuera del alcance de acreditación congelado v1.0).
 
-Corte de este documento: commit `ecc19e7` (actualizado 2026-12-10), 299/299 pruebas unitarias en verde.
+Corte de este documento: `securesign-sfd-v1.0.2` (2026-12-10), 299/299 pruebas unitarias en verde, 0 paquetes vulnerables (SCA).
 
 ## A. Motor criptográfico y PAdES
 
@@ -101,7 +101,7 @@ Corte de este documento: commit `ecc19e7` (actualizado 2026-12-10), 299/299 prue
 | Control | Estado | Evidencia (RUNBOOK) |
 |---|---|---|
 | `main` verde de forma sostenida | **CUMPLE** | Historial de runs de CI |
-| `release/1.0` sincronizado con `main` | **PARCIAL** | 12.60 (sincronizado vía PR hasta `a76213b` / `securesign-sfd-v1.0.1`); al 2026-12-10 `main` tiene los commits posteriores (#22–#26) más la remediación SCA (12.73) pendientes de PR hacia `main` y sincronización hacia `release/1.0` |
+| `release/1.0` sincronizado con `main` | **CUMPLE** | 12.60 + PR #28 (2026-12-10), vía PR obligatorio con los 5 checks de CI en verde (sin push directo); contenido idéntico verificado con `git diff --stat` vacío |
 | Build reproducible | **CUMPLE** | Documentado en cada fase de este RUNBOOK |
 | Expediente para INDECOPI (10 carpetas, fecha/versión/hash/responsable por evidencia) | **CUMPLE** | 12.68 — `scripts/Generar-Expediente.ps1`, generado bajo demanda desde las fuentes reales (nunca una copia estática); verificado en vivo, 27 archivos reales catalogados, incluida una corrida real de `dotnet test` y el SBOM real descargado del Release |
 
@@ -118,9 +118,9 @@ Conteo real de las 56 filas de las 10 secciones anteriores (A–J):
 
 | Clasificación | Filas |
 |---|---|
-| CUMPLE | 47 |
-| PARCIAL | 4 |
+| CUMPLE | 48 |
+| PARCIAL | 3 |
 | PENDIENTE | 4 |
 | NO APLICA | 1 |
 
-Las 4 filas PENDIENTE son, sin excepción, procura o decisión de negocio (certificado Authenticode, pentest externo, vault de secretos, endpoint de administración). De las 4 filas PARCIAL, 1 es operativa de cierre de release (sincronizar `main` → `release/1.0` vía PR y cortar `1.0.2`) y las otras 3 son limitaciones documentadas/decisión de cobertura (`GET /api/salud/tsl` sin OpenTelemetry, `Exigir=false` hasta cubrir más EC acreditadas, PKCS#11 automatizado solo local).
+Las 4 filas PENDIENTE son, sin excepción, procura o decisión de negocio (certificado Authenticode, pentest externo, vault de secretos, endpoint de administración). Las 3 filas PARCIAL son limitaciones documentadas o decisión de cobertura (`GET /api/salud/tsl` sin OpenTelemetry, `Exigir=false` hasta cubrir más EC acreditadas, PKCS#11 automatizado solo local) — cero brechas pendientes de ingeniería o CI.

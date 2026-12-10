@@ -1,6 +1,6 @@
 # Evidencias requeridas — expediente SecureSign SFD 1.0
 
-Qué evidencia ya existe, dónde vive, y qué falta generar para un expediente formal ante INDECOPI (corte verificado al 2026-12-10, commit `ecc19e7`).
+Qué evidencia ya existe, dónde vive, y qué falta generar para un expediente formal ante INDECOPI (corte verificado `securesign-sfd-v1.0.2`, 2026-12-10).
 
 ## 1. Evidencia que YA existe
 
@@ -10,8 +10,8 @@ Qué evidencia ya existe, dónde vive, y qué falta generar para un expediente f
 | Matriz de cumplimiento viva | `docs/08-cumplimiento/matriz-cumplimiento-indecopi.md` | Fuente de trabajo, se actualiza por hallazgo |
 | Matriz final consolidada | `docs/09-auditoria-final/matriz-final-cumplimiento.md` | Resumen por dominio, para lectura rápida |
 | Registro de hallazgos con severidad y disposición | `docs/09-auditoria-final/hallazgos-finales.md` | Cerrados y abiertos, con dueño de cada uno abierto |
-| Pruebas automatizadas | `src/backend/tests/SecureSign.UnitTests/` | 299/299 en verde verificadas al 2026-12-10 (commit `ecc19e7`) |
-| SBOM (CycloneDX) | Assets permanentes del Release `securesign-sfd-v1.0.1` + CI (`backend-build-test-migrate` / `release-manifest-firmador`) | Backend corregido (120 componentes reales, RUNBOOK 12.69) + Firmador Local |
+| Pruebas automatizadas | `src/backend/tests/SecureSign.UnitTests/` | 299/299 en verde verificadas en Windows y Ubuntu (`securesign-sfd-v1.0.2`, 2026-12-10) |
+| SBOM (CycloneDX) | Assets permanentes del Release `securesign-sfd-v1.0.2` + CI (`backend-build-test-migrate` / `release-manifest-firmador`) | Backend (sin `SixLabors.ImageSharp`, con `PDFsharp` 6.2.4 MIT — RUNBOOK 12.69/12.73) + Firmador Local |
 | Manifiesto SHA-256 de artefactos publicados | Assets permanentes del Release + job `release-manifest-firmador` | Declara explícitamente si el artefacto está firmado o no |
 | Verificaciones en vivo contra infraestructura real (no simulacro) | Citadas dentro de cada sección relevante del RUNBOOK | TSL/CRL real de INDECOPI (12.9/12.17/12.38/12.50/12.52/12.57), DNIe físico real incluida firma PAdES-T/LT/LTA verificada por validador independiente (12.9/12.61/12.70), 3 EC acreditadas reales (12.58), gate de PR (12.59/12.60) |
 | Manuales | `docs/08-cumplimiento/manual-usuario-firmador-local.md`, `manual-administrador.md`, `docs/05-integracion/manual-integracion-api.md` | Completos |
@@ -28,7 +28,6 @@ Qué evidencia ya existe, dónde vive, y qué falta generar para un expediente f
 | Binario/instalador FIRMADO con ese certificado, y su verificación (`Get-AuthenticodeSignature` / `Verificar-FirmaCodigo.ps1`) | Depende de lo anterior | Una vez cargado el secreto en CI, el pipeline ya construido (RUNBOOK 12.35) lo hace solo |
 | Informe de pentest externo | No contratado | Contratar firma externa usando el alcance ya preparado en `docs/10-pentest/` |
 | Evidencia de remediación de hallazgos del pentest | Depende del informe | Se genera después de recibirlo |
-| Sincronización `main` → `release/1.0` y corte `securesign-sfd-v1.0.2` con SBOM actualizado | Pendiente de mergear vía PR la remediación SCA (RUNBOOK 12.73) y los commits #22–#26 hacia `release/1.0` | Abrir PR a `main`, verificar 5 checks de CI en verde, sincronizar `release/1.0` vía PR y cortar `securesign-sfd-v1.0.2` para publicar el SBOM sin `ImageSharp` |
 | Confirmación de OID de política contra más Entidades de Certificación acreditadas (hoy 3 de N) | Depende de qué certificados reales estén disponibles | Repetir el método de RUNBOOK 12.58 (lectura de certificado, sin PIN) con cada EC nueva que aparezca |
 
 ## 3. Trazabilidad (para que un auditor pueda verificar sin confiar a ciegas)

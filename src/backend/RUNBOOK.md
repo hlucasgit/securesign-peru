@@ -1876,3 +1876,31 @@ El problema de fondo con `SixLabors.ImageSharp` es de licencia: `2.1.13` es la �
 - `dotnet test src/backend/tests/SecureSign.UnitTests/SecureSign.UnitTests.csproj --no-build --configuration Release`: **299/299 pruebas en verde** (0 fallos, 0 omitidas), incluyendo `EstampadoVisualTests`, multifirma incremental de 20 firmas, PAdES-LT/LTA y verificación XAdES de la TSL.
 
 **Alcance no cubierto, honesto**: la verificación local corrió en Windows (usando fuentes de `%WINDIR%\Fonts`); el camino Linux de `ConfiguradorFuentesPdf` (`/usr/share/fonts`) se validará en el runner Ubuntu de GitHub Actions al abrir el PR.
+
+### 12.74 Interoperabilidad validada en verde en Firma Perú 1.1.0 (EU DSS 5.11.1), sello visual PAdES con logo izquierdo y optimización de tamaño de PDF (37,9 MB → 80,6 KB)
+
+**Cómo se encontraron los hallazgos reales**: al realizar una prueba en vivo de punta a punta con el DNIe físico real del usuario (certificado `FIR`) y subir el PDF resultante tanto a `SecureSign Validador` como al **Validador oficial de la Plataforma Nacional de Firma Digital — Firma Perú (`gob.pe`, DSS 5.11.1)**, surgieron cuatro hallazgos reales que ningún test unitario interno ni nuestro propio validador habían detectado antes:
+
+1. **Límite de 30 MB en `SecureSign.Gateway` (Kestrel)**: la CRL real de RENIEC creció de ~25 MB (septiembre 2026) a ~36 MB (diciembre 2026), haciendo que el PDF PAdES-LT pesara `37.942.215 bytes` y el Gateway rechazara `POST /api/validador/pdf` con `BadHttpRequestException: The max request body size is 30000000 bytes`.
+2. **Peso excesivo del PDF PAdES-LT (37,9 MB)**: `FirmarLocalHandler` embebía siempre la CRL completa de RENIEC (~36 MB sin comprimir) en `/DSS` incluso cuando la respuesta OCSP firmada de RENIEC (~2 KB) ya había respondido `Good`, y `PdfDssWriter` no aplicaba `/Filter /FlateDecode`.
+3. **Tres brechas reales de estándar ISO 32000-1 / ETSI EN 319 142-1 rechazadas por Firma Perú (EU DSS 5.11.1)** (*"Integridad: La integridad del documento o de alguna firma está comprometida"*):
+   - `ConstruirXrefYTrailer` terminaba en `%%EOF` sin salto de línea final `\n`, dejando pegados `%%EOF15 0 obj` (revisión `/DSS`) y `%%EOF21 0 obj` (revisión `/DocTimeStamp`), lo que en PDF comenta el encabezado del objeto en parsers estrictos.
+   - `PdfSignaturePlaceholder.Ensamblar` calculaba `/ByteRange` incluyendo los delimitadores `<` y `>` de `/Contents` dentro de los tramos firmados (off-by-one contra ISO 32000-1 §12.8.1, que exige excluir `<` y `>`).
+   - `CmsBuilder` no incluía el atributo firmado obligatorio `id-aa-signingCertificateV2` (`ESSCertIDv2` SHA-256, RFC 5035 / ETSI EN 319 142-1 §6.3) y sí incluía `signing-time` en `SignedAttributes` (prohibido en PAdES-B-B).
+4. **Sello visual separado del PDF firmado**: antes, el widget `/Sig` PAdES era invisible (`/Rect [0 0 0 0]`) y el sello visual se generaba en un endpoint aparte sin firma PAdES.
+
+**Qué se construyó y corrigió**:
+- `src/backend/src/Gateway/SecureSign.Gateway/Program.cs` y `ValidadorPadesController.cs`: límite de cuerpo elevado a **100 MB** (`MaxRequestBodySize` + `[RequestSizeLimit]` / `[RequestFormLimits]`).
+- `src/backend/src/Services/SecureSign.Signature/SecureSign.Signature.Application/FirmarLocal/FirmarLocalHandler.cs`: en `/DSS` (PAdES-LT) prefiere la respuesta OCSP firmada (~2 KB) cuando está presente; usa la CRL solo como respaldo si la CA no devolvió OCSP.
+- `src/backend/src/BuildingBlocks/SecureSign.Pades/PdfDssWriter.cs` y `PdfDssReader.cs`: compresión `/Filter /FlateDecode` (zlib RFC 1950) en streams del `/DSS` con descompresión transparente y compatibilidad retroactiva con streams sin filtro.
+- `src/backend/src/BuildingBlocks/SecureSign.Pades/PdfSignaturePlaceholder.cs`: corregido `/ByteRange` para excluir `<` y `>` (ISO 32000-1 §12.8.1), añadido `\n` tras `%%EOF` (y guardia de salto de línea previo en revisiones incrementales sobre cualquier PDF externo), y soporte de sello visual embebido tanto en primera firma (`PDFsharp 6.2.4`) como en cofirma incremental en cualquier página (`PrepararConLectorPropio`).
+- `src/backend/src/BuildingBlocks/SecureSign.Pades/CmsBuilder.cs`: agregado `id-aa-signingCertificateV2` (`ESSCertIDv2` con SHA-256 + `IssuerSerial`) y eliminado `signing-time` de `SignedAttributes` conforme a ETSI EN 319 142-1 §6.3.
+- `src/backend/src/BuildingBlocks/SecureSign.Pades/AparienciaFirmaVisual.cs` (nuevo): genera el Form XObject `/AP << /N ... >>` 100 % administrado sin dependencias externas, con **imagen PNG (incluyendo transparencia `/SMask`) o JPEG (`/DCTDecode`) al lado izquierdo** escalada proporcionalmente según ancho/alto configurados y **datos del firmante al lado derecho** (nombre legible, DNI, motivo y fecha en hora de Perú `-05:00`).
+- `ConsultarEstadoHandler.cs`, `ConsultarEstadoQuery.cs`, `SecureSign.FirmadorLocal/Program.cs` y `src/frontend/firma-web/{index.html,app.js}`: exposición de `posicion` guardada en el flujo, selector de motivo e imagen PNG/JPG con vista previa en vivo en `#cajaFirma` (y soporte por variable `SECURESIGN_SELLO_IMAGEN`), y diferenciación explícita de los botones de descarga.
+- `src/backend/tests/SecureSign.UnitTests/Pades/AparienciaFirmaVisualTests.cs` (nuevo, 4 pruebas): sello visual con PNG RGBA transparente, cofirma incremental en página 2, compresión `/FlateDecode` en `/DSS` y cumplimiento ISO 32000-1 `/ByteRange` + `%%EOF\n` + `id-aa-signingCertificateV2`.
+
+**Verificado en vivo (no simulacro)**:
+- `dotnet test`: **303/303 pruebas en verde** (0 errores, 0 omitidas), 0 paquetes vulnerables (SCA).
+- Firma real con **DNIe físico (certificado `FIR`)** sobre `contrato-pades-etsi-ok.pdf` con escudo PNG izquierdo en esquina superior derecha (`x=0.63, y=0.06`):
+  - Tamaño final del PDF: **`80.580 bytes` (~78,7 KB)** (reducción de **470×** frente a `37,9 MB`).
+  - Validado en el **Validador oficial de Firma Perú 1.1.0 (`gob.pe`, EU DSS 5.11.1)** el `11/12/2026 00:30:53-0500`: **`Resultado válido ✓`**, *"La integridad del documento y de sus firmas se mantiene"*, *"Todas las firmas digitales del documento son válidas"*, firma reconocida como **`PAdES_BASELINE_T ✓`** (`LUCAS FERNANDEZ Henry Alberto FIR 41342572 hard`).

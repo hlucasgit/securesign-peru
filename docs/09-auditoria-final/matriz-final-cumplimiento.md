@@ -4,7 +4,7 @@ Consolida en una sola tabla, por dominio funcional, el resultado de `docs/08-cum
 
 Clasificación pedida para esta fase: **CUMPLE** (hecho y verificado) · **PARCIAL** (implementado con una limitación real y documentada) · **PENDIENTE** (no implementado, o bloqueado) · **NO APLICA** (fuera del alcance de acreditación congelado v1.0).
 
-Corte de este documento: `securesign-sfd-v1.0.2` (2026-12-10), 299/299 pruebas unitarias en verde, 0 paquetes vulnerables (SCA).
+Corte de este documento: `securesign-sfd-v1.0.3` (2026-12-17), 303/303 pruebas unitarias en verde, 0 paquetes vulnerables (SCA), validado en verde por el Validador oficial de Firma Perú 1.1.0 (EU DSS 5.11.1).
 
 ## A. Motor criptográfico y PAdES
 
@@ -14,7 +14,7 @@ Corte de este documento: `securesign-sfd-v1.0.2` (2026-12-10), 299/299 pruebas u
 | Multifirma incremental preservando firmas previas | **CUMPLE** | 12.11 — 20 firmas sucesivas, las 20 siguen válidas tras cada incremento |
 | CMS/CAdES embebido correcto | **CUMPLE** | `CmsBuilder`, bug real de truncamiento encontrado y corregido en 12.15 |
 | Validador independiente (no reutiliza el código que firma) | **CUMPLE** | `SecureSign.Validator` + `POST /api/validador/pdf`, 12.12; visor web propio, 12.20 |
-| PAdES-T/LT/LTA verificado con firma real (no solo software) | **CUMPLE** | Verificado de punta a punta con el DNIe físico real (12.70) — encontró y corrigió un hallazgo real (PDF con DSS descartado en silencio por un límite de tamaño de petición faltante); validador independiente confirma los tres niveles (T/LT/LTA) contra el certificado real de RENIEC, sin consultar red para LT |
+| PAdES-T/LT/LTA verificado con firma real (no solo software) | **CUMPLE** | Verificado de punta a punta con el DNIe físico real (12.70 + 12.74) — además en 12.74 se corrigieron 3 brechas ISO 32000-1 / ETSI (`/ByteRange` excluyendo `<>`, `%%EOF\n`, `id-aa-signingCertificateV2`), se optimizó el `/DSS` con OCSP+`FlateDecode` (37,9 MB → 80,6 KB), se embebió el sello visual con logo izquierdo en `/Sig` y el PDF resultante fue validado en verde (`Resultado válido ✓`, `PAdES_BASELINE_T`) por el **Validador oficial de Firma Perú 1.1.0 (`gob.pe`, EU DSS 5.11.1)** |
 
 ## B. Confianza IOFE (cadena, TSL, CRL, OCSP, revocación, política)
 

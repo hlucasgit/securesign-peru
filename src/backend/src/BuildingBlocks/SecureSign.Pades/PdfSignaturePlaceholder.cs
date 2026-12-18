@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
@@ -76,7 +78,8 @@ public static class PdfSignaturePlaceholder
         byte[] pdfActual,
         string nombreFirmante,
         string razon,
-        DateTimeOffset momento)
+        DateTimeOffset momento,
+        AparienciaFirmaVisual? apariencia = null)
     {
         if (TieneRevisionPrevia(pdfActual))
         {
@@ -87,16 +90,16 @@ public static class PdfSignaturePlaceholder
             // dentro de PdfReader.Open, independientemente de qué se llame
             // después), así que a partir de la segunda firma se usa siempre
             // el lector propio, sin techo de profundidad.
-            return PrepararConLectorPropio(pdfActual, nombreFirmante, razon, momento);
+            return PrepararConLectorPropio(pdfActual, nombreFirmante, razon, momento, apariencia);
         }
 
         try
         {
-            return PrepararConPdfSharpCore(pdfActual, nombreFirmante, razon, momento);
+            return PrepararConPdfSharpCore(pdfActual, nombreFirmante, razon, momento, apariencia);
         }
         catch (LimitePdfSharpCoreException)
         {
-            return PrepararConLectorPropio(pdfActual, nombreFirmante, razon, momento);
+            return PrepararConLectorPropio(pdfActual, nombreFirmante, razon, momento, apariencia);
         }
     }
 
@@ -130,7 +133,8 @@ public static class PdfSignaturePlaceholder
         byte[] pdfActual,
         string nombreFirmante,
         string razon,
-        DateTimeOffset momento)
+        DateTimeOffset momento,
+        AparienciaFirmaVisual? apariencia = null)
     {
         long longitudOriginal = pdfActual.LongLength;
         long prevStartXref = EncontrarUltimoStartXref(pdfActual);
@@ -156,7 +160,11 @@ public static class PdfSignaturePlaceholder
 
         if (documento.PageCount == 0)
             throw new InvalidOperationException("El documento no tiene páginas.");
-        PdfDictionary pagina = documento.Pages[0];
+        int indicePagina = apariencia is not null
+            ? Math.Clamp(apariencia.NumeroPagina - 1, 0, documento.PageCount - 1)
+            : 0;
+        PdfPage paginaObj = documento.Pages[indicePagina];
+        PdfDictionary pagina = paginaObj;
         PdfDictionary catalogo = documento.Internals.Catalog;
 
         // ---------- 1. Diccionario /Sig, con /ByteRange y /Contents reservados ----------
@@ -176,18 +184,16 @@ public static class PdfSignaturePlaceholder
         sigDict.Elements.SetName("/Filter", "/Adobe.PPKLite");
         sigDict.Elements.SetName("/SubFilter", "/ETSI.CAdES.detached");
         sigDict.Elements.SetString("/Name", nombreFirmante);
-        sigDict.Elements.SetString("/Reason", razon);
+        string razonEfectiva = !string.IsNullOrWhiteSpace(apariencia?.Razon) ? apariencia!.Razon!.Trim() : razon;
+        sigDict.Elements.SetString("/Reason", razonEfectiva);
+        if (!string.IsNullOrWhiteSpace(apariencia?.Ubicacion))
+            sigDict.Elements.SetString("/Location", apariencia!.Ubicacion!.Trim());
         sigDict.Elements.SetString("/M", FormatearFechaPdf(momento));
         sigDict.Elements["/ByteRange"] = new PdfLiteral(MarcadorByteRange);
         sigDict.Elements["/Contents"] = new PdfLiteral(MarcadorContenido);
 
-        // ---------- 2. Widget de firma (anotación invisible) ----------
-        //
-        // El recuadro VISIBLE con el nombre/fecha/código de verificación ya
-        // lo dibuja EstampadorVisualDocumentoPdf como contenido normal de
-        // página (ver IEstampadorVisualDocumento) — este widget solo existe
-        // para que el /Sig tenga un campo de formulario que lo referencie,
-        // como exige el AcroForm; por eso su /Rect es un punto (invisible).
+        // ---------- 2. Widget de firma (visible si se configuró AparienciaFirmaVisual, invisible si es null) ----------
+        var objetosApariencia = new List<PdfDictionary>();
         var widget = new PdfDictionary(documento);
         documento.Internals.AddObject(widget);
         widget.Elements.SetName("/Type", "/Annot");
@@ -196,8 +202,28 @@ public static class PdfSignaturePlaceholder
         widget.Elements.SetString("/T", $"Firma-{Guid.NewGuid():N}");
         widget.Elements.SetReference("/V", sigDict);
         widget.Elements.SetReference("/P", pagina);
-        widget.Elements.SetInteger("/F", 4); // bit 3 = Print
-        widget.Elements.SetRectangle("/Rect", new PdfRectangle(new XPoint(0, 0), new XPoint(0, 0)));
+
+        if (apariencia is not null)
+        {
+            var rect = ConstructorAparienciaFirmaPdf.CalcularRectangulo(
+                0, 0, paginaObj.Width.Point, paginaObj.Height.Point, apariencia);
+            var artefactos = ConstructorAparienciaFirmaPdf.Construir(
+                rect, nombreFirmante, razonEfectiva, momento, apariencia);
+            var (formAp, agregados) = ConstructorAparienciaFirmaPdf.AgregarEnDocumentoPdfSharp(documento, artefactos);
+            objetosApariencia.AddRange(agregados);
+
+            widget.Elements.SetInteger("/F", 132); // Print (4) | Locked (128)
+            widget.Elements.SetRectangle("/Rect", new PdfRectangle(
+                new XPoint(rect.Llx, rect.Lly), new XPoint(rect.Urx, rect.Ury)));
+            var dictAp = new PdfDictionary(documento);
+            dictAp.Elements.SetReference("/N", formAp);
+            widget.Elements["/AP"] = dictAp;
+        }
+        else
+        {
+            widget.Elements.SetInteger("/F", 4); // bit 3 = Print
+            widget.Elements.SetRectangle("/Rect", new PdfRectangle(new XPoint(0, 0), new XPoint(0, 0)));
+        }
 
         var annots = pagina.Elements.GetArray("/Annots");
         if (annots is null)
@@ -229,9 +255,12 @@ public static class PdfSignaturePlaceholder
 
         // ---------- 4. Serializar SOLO los objetos nuevos/mutados ----------
         var objetosTocados = new List<PdfDictionary> { sigDict, widget, acroForm, pagina };
+        objetosTocados.AddRange(objetosApariencia);
         if (catalogoTocado) objetosTocados.Add(catalogo);
 
         using var bufferObjetos = new MemoryStream();
+        if (pdfActual.Length > 0 && pdfActual[^1] is not (byte)'\n' and not (byte)'\r')
+            bufferObjetos.WriteByte((byte)'\n');
         var offsetsPorObjeto = new List<(int ObjNum, int Gen, long Offset)>();
         foreach (var obj in objetosTocados)
         {
@@ -291,8 +320,18 @@ public static class PdfSignaturePlaceholder
         byte[] pdfActual,
         string nombreFirmante,
         string razon,
-        DateTimeOffset momento) =>
-        PrepararConLectorPropioNucleo(pdfActual, numObj => FormatearObjetoSig(numObj, nombreFirmante, razon, momento));
+        DateTimeOffset momento,
+        AparienciaFirmaVisual? apariencia = null)
+    {
+        string razonEfectiva = !string.IsNullOrWhiteSpace(apariencia?.Razon) ? apariencia!.Razon!.Trim() : razon;
+        return PrepararConLectorPropioNucleo(
+            pdfActual,
+            numObj => FormatearObjetoSig(numObj, nombreFirmante, razonEfectiva, momento, apariencia?.Ubicacion),
+            nombreFirmante,
+            razonEfectiva,
+            momento,
+            apariencia);
+    }
 
     /// <summary>
     /// PAdES-LTA (RUNBOOK.md 12.24): un sello de tiempo de ARCHIVO es, en la
@@ -312,10 +351,16 @@ public static class PdfSignaturePlaceholder
         if (!TieneRevisionPrevia(pdfActual))
             throw new InvalidOperationException("Un sello de tiempo de archivo (PAdES-LTA) requiere que el PDF ya tenga al menos una firma — este no tiene ninguna.");
 
-        return PrepararConLectorPropioNucleo(pdfActual, numObj => FormatearObjetoDocTimeStamp(numObj, momento));
+        return PrepararConLectorPropioNucleo(pdfActual, numObj => FormatearObjetoDocTimeStamp(numObj, momento), null, null, momento, null);
     }
 
-    private static ResultadoPreparacionPades PrepararConLectorPropioNucleo(byte[] pdfActual, Func<int, string> formatearObjetoPrincipal)
+    private static ResultadoPreparacionPades PrepararConLectorPropioNucleo(
+        byte[] pdfActual,
+        Func<int, string> formatearObjetoPrincipal,
+        string? nombreFirmante,
+        string? razon,
+        DateTimeOffset momento,
+        AparienciaFirmaVisual? apariencia)
     {
         long longitudOriginal = pdfActual.LongLength;
         long prevStartXref = EncontrarUltimoStartXref(pdfActual);
@@ -326,7 +371,13 @@ public static class PdfSignaturePlaceholder
         var refPages = BuscarReferencia(textoCatalogo, "/Pages")
             ?? throw new InvalidOperationException("El catálogo no tiene /Pages — no se puede continuar por el lector propio.");
 
-        var (paginaNum, paginaGen) = ResolverPrimeraPagina(texto, mapa, refPages.Num, refPages.Gen, new HashSet<int>());
+        var todasLasPaginas = ListarPaginasHoja(texto, mapa, refPages.Num, refPages.Gen, new HashSet<int>());
+        if (todasLasPaginas.Count == 0)
+            throw new InvalidOperationException("No se encontró ninguna página hoja en el árbol de páginas.");
+        int indicePagina = apariencia is not null
+            ? Math.Clamp(apariencia.NumeroPagina - 1, 0, todasLasPaginas.Count - 1)
+            : 0;
+        var (paginaNum, paginaGen) = todasLasPaginas[indicePagina];
         string textoPagina = ObtenerTextoObjeto(texto, mapa[paginaNum].Offset);
 
         var refAcroForm = BuscarReferencia(textoCatalogo, "/AcroForm")
@@ -337,33 +388,47 @@ public static class PdfSignaturePlaceholder
         int maxObjNum = mapa.Keys.Max();
         int numSig = maxObjNum + 1;
         int numWidget = maxObjNum + 2;
+        int siguienteNum = numWidget + 1;
+
+        var objetosExtra = new List<(int ObjNum, int Gen, byte[] Bytes)>();
+        ConstructorAparienciaFirmaPdf.RectanguloPdf? rectVisible = null;
+        int? numFormAp = null;
+        if (apariencia is not null && nombreFirmante is not null)
+        {
+            var (mbX0, mbY0, mbX1, mbY1) = LeerMediaBox(textoPagina, texto, mapa, refPages.Num);
+            rectVisible = ConstructorAparienciaFirmaPdf.CalcularRectangulo(mbX0, mbY0, mbX1, mbY1, apariencia);
+            var artefactos = ConstructorAparienciaFirmaPdf.Construir(
+                rectVisible, nombreFirmante, razon ?? "Firma electrónica", momento, apariencia);
+            var (apNum, sigLibre, objsAp) = ConstructorAparienciaFirmaPdf.ConstruirObjetosRaw(siguienteNum, artefactos);
+            numFormAp = apNum;
+            siguienteNum = sigLibre;
+            objetosExtra.AddRange(objsAp);
+        }
 
         string textoSigNuevo = formatearObjetoPrincipal(numSig);
-        string textoWidgetNuevo = FormatearObjetoWidget(numWidget, numSig, paginaNum, paginaGen);
-        string textoPaginaMutado = InsertarEnArray(textoPagina, "/Annots", $"{numWidget} 0 R");
+        string textoWidgetNuevo = FormatearObjetoWidget(numWidget, numSig, paginaNum, paginaGen, rectVisible, numFormAp);
+        string textoPaginaMutado = textoPagina.Contains("/Annots", StringComparison.Ordinal)
+            ? InsertarEnArray(textoPagina, "/Annots", $"{numWidget} 0 R")
+            : InsertarEntradaAntesDeCierreDiccionario(textoPagina, $"/Annots [{numWidget} 0 R]");
         string textoAcroFormMutado = InsertarEnArray(textoAcroForm, "/Fields", $"{numWidget} 0 R");
 
-        var partes = new (int ObjNum, int Gen, string Texto)[]
+        var partes = new List<(int ObjNum, int Gen, byte[] Bytes)>
         {
-            (numSig, 0, textoSigNuevo),
-            (numWidget, 0, textoWidgetNuevo),
-            (paginaNum, paginaGen, textoPaginaMutado),
-            (refAcroForm.Num, refAcroForm.Gen, textoAcroFormMutado),
+            (numSig, 0, Encoding.Latin1.GetBytes(textoSigNuevo)),
+            (numWidget, 0, Encoding.Latin1.GetBytes(textoWidgetNuevo)),
+            (paginaNum, paginaGen, Encoding.Latin1.GetBytes(textoPaginaMutado)),
+            (refAcroForm.Num, refAcroForm.Gen, Encoding.Latin1.GetBytes(textoAcroFormMutado)),
         };
+        partes.AddRange(objetosExtra);
 
         using var bufferObjetos = new MemoryStream();
+        if (pdfActual.Length > 0 && pdfActual[^1] is not (byte)'\n' and not (byte)'\r')
+            bufferObjetos.WriteByte((byte)'\n');
         var offsetsPorObjeto = new List<(int ObjNum, int Gen, long Offset)>();
-        foreach (var (objNum, gen, textoObjeto) in partes)
+        foreach (var (objNum, gen, bytesObjeto) in partes)
         {
             long offsetAbsoluto = longitudOriginal + bufferObjetos.Length;
-            byte[] bytesObjeto = Encoding.ASCII.GetBytes(textoObjeto);
             bufferObjetos.Write(bytesObjeto, 0, bytesObjeto.Length);
-            // ObtenerTextoObjeto corta justo tras "endobj", sin salto de
-            // línea — hay que añadirlo explícitamente entre cada objeto: sin
-            // esto, "endobj" del objeto N queda pegado al "N+1 0 obj" (o al
-            // "xref" final) siguiente, produciendo un PDF que NUESTRO propio
-            // lector (basado en offsets, no en tokens) sigue aceptando, pero
-            // que cualquier parser estricto (Adobe, PdfSharpCore) rechaza.
             bufferObjetos.WriteByte((byte)'\n');
             offsetsPorObjeto.Add((objNum, gen, offsetAbsoluto));
         }
@@ -371,7 +436,7 @@ public static class PdfSignaturePlaceholder
 
         (int posContenidoRel, int posByteRangeRel) = LocalizarMarcadores(bytesObjetos);
 
-        int nuevoMax = Math.Max(maxObjNum, numWidget);
+        int nuevoMax = Math.Max(maxObjNum, siguienteNum - 1);
         long offsetXref = longitudOriginal + bytesObjetos.LongLength;
         byte[] bytesXrefTrailer = ConstruirXrefYTrailer(offsetsPorObjeto, nuevoMax, (rootNum, rootGen), prevStartXref, offsetXref);
 
@@ -509,24 +574,64 @@ public static class PdfSignaturePlaceholder
         return resultado;
     }
 
-    /// <summary>Recorre /Pages -&gt; /Kids... hasta la primera hoja /Page — versión de texto plano de <c>FlattenPageTree</c>, sin el bug de PdfSharpCore.</summary>
-    private static (int Num, int Gen) ResolverPrimeraPagina(string texto, Dictionary<int, EntradaXref> mapa, int objNum, int gen, HashSet<int> visitados)
+    /// <summary>Recorre /Pages -&gt; /Kids... y devuelve todas las páginas hoja en orden — versión de texto plano de <c>FlattenPageTree</c>.</summary>
+    private static List<(int Num, int Gen)> ListarPaginasHoja(string texto, Dictionary<int, EntradaXref> mapa, int objNum, int gen, HashSet<int> visitados)
     {
-        if (!visitados.Add(objNum))
-            throw new InvalidOperationException("Ciclo detectado recorriendo el árbol de páginas.");
-        if (!mapa.TryGetValue(objNum, out var entrada))
-            throw new InvalidOperationException($"El objeto {objNum} (referenciado en el árbol de páginas) no existe.");
+        var resultado = new List<(int Num, int Gen)>();
+        if (!visitados.Add(objNum) || !mapa.TryGetValue(objNum, out var entrada))
+            return resultado;
 
         string textoNodo = ObtenerTextoObjeto(texto, entrada.Offset);
         if (BuscarNombre(textoNodo, "/Type") == "/Page")
-            return (objNum, gen);
+        {
+            resultado.Add((objNum, gen));
+            return resultado;
+        }
 
         foreach (var (n, g) in BuscarArrayDeReferencias(textoNodo, "/Kids"))
+            resultado.AddRange(ListarPaginasHoja(texto, mapa, n, g, visitados));
+
+        return resultado;
+    }
+
+    private static (double X0, double Y0, double X1, double Y1) LeerMediaBox(
+        string textoPagina, string textoPdf, Dictionary<int, EntradaXref> mapa, int rootPagesNum)
+    {
+        static (double, double, double, double)? IntentarExtraer(string fuente)
         {
-            try { return ResolverPrimeraPagina(texto, mapa, n, g, visitados); }
-            catch (InvalidOperationException) { /* probar el siguiente hijo */ }
+            var m = Regex.Match(fuente, @"/MediaBox\s*\[\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*\]");
+            if (!m.Success) return null;
+            return (
+                double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
+                double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture),
+                double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture),
+                double.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture));
         }
-        throw new InvalidOperationException("No se encontró ninguna página hoja en el árbol de páginas.");
+
+        if (IntentarExtraer(textoPagina) is { } mbPagina) return mbPagina;
+        if (mapa.TryGetValue(rootPagesNum, out var entPages))
+        {
+            string textoPages = ObtenerTextoObjeto(textoPdf, entPages.Offset);
+            if (IntentarExtraer(textoPages) is { } mbPages) return mbPages;
+        }
+        return (0, 0, 595, 842); // A4 por defecto
+    }
+
+    private static string InsertarEntradaAntesDeCierreDiccionario(string textoObjeto, string entrada)
+    {
+        int inicio = textoObjeto.IndexOf("<<", StringComparison.Ordinal);
+        if (inicio < 0)
+            throw new InvalidOperationException("El objeto de página no contiene diccionario '<< ... >>'.");
+        int p = inicio + 2;
+        int profundidad = 1;
+        while (true)
+        {
+            int sigA = textoObjeto.IndexOf("<<", p, StringComparison.Ordinal);
+            int sigC = textoObjeto.IndexOf(">>", p, StringComparison.Ordinal);
+            if (sigC < 0) throw new InvalidOperationException("Diccionario sin cierre '>>'.");
+            if (sigA >= 0 && sigA < sigC) { profundidad++; p = sigA + 2; }
+            else { profundidad--; p = sigC + 2; if (profundidad == 0) return textoObjeto.Insert(sigC, $" {entrada}"); }
+        }
     }
 
     private static string InsertarEnArray(string textoDict, string clave, string nuevaReferenciaTexto)
@@ -556,11 +661,16 @@ public static class PdfSignaturePlaceholder
 
     // ---------- Escritor de texto PDF mínimo (solo los dos tipos de objeto que crea) ----------
 
-    private static string FormatearObjetoSig(int objNum, string nombreFirmante, string razon, DateTimeOffset momento) =>
-        $"{objNum} 0 obj\n<<\n/Type /Sig\n/Filter /Adobe.PPKLite\n/SubFilter /ETSI.CAdES.detached\n" +
-        $"/Name {FormatearCadenaUnicode(nombreFirmante)}\n/Reason {FormatearCadenaUnicode(razon)}\n" +
-        $"/M {FormatearCadenaUnicode(FormatearFechaPdf(momento))}\n" +
-        $"/ByteRange {MarcadorByteRange}\n/Contents {MarcadorContenido}\n>>\nendobj\n";
+    private static string FormatearObjetoSig(int objNum, string nombreFirmante, string razon, DateTimeOffset momento, string? ubicacion = null)
+    {
+        string lineaUbicacion = !string.IsNullOrWhiteSpace(ubicacion)
+            ? $"/Location {FormatearCadenaUnicode(ubicacion.Trim())}\n"
+            : "";
+        return $"{objNum} 0 obj\n<<\n/Type /Sig\n/Filter /Adobe.PPKLite\n/SubFilter /ETSI.CAdES.detached\n" +
+               $"/Name {FormatearCadenaUnicode(nombreFirmante)}\n/Reason {FormatearCadenaUnicode(razon)}\n{lineaUbicacion}" +
+               $"/M {FormatearCadenaUnicode(FormatearFechaPdf(momento))}\n" +
+               $"/ByteRange {MarcadorByteRange}\n/Contents {MarcadorContenido}\n>>\nendobj\n";
+    }
 
     /// <summary>Ver <see cref="PrepararSelloDeArchivo"/> — mismo hueco que <see cref="FormatearObjetoSig"/>, sin /Name ni /Reason (no aplican a un sello de tiempo, no hay "firmante").</summary>
     private static string FormatearObjetoDocTimeStamp(int objNum, DateTimeOffset momento) =>
@@ -568,10 +678,29 @@ public static class PdfSignaturePlaceholder
         $"/M {FormatearCadenaUnicode(FormatearFechaPdf(momento))}\n" +
         $"/ByteRange {MarcadorByteRange}\n/Contents {MarcadorContenido}\n>>\nendobj\n";
 
-    private static string FormatearObjetoWidget(int objNum, int sigObjNum, int paginaObjNum, int paginaGen) =>
-        $"{objNum} 0 obj\n<<\n/Type /Annot\n/Subtype /Widget\n/FT /Sig\n" +
-        $"/T {FormatearCadenaUnicode($"Firma-{Guid.NewGuid():N}")}\n" +
-        $"/V {sigObjNum} 0 R\n/P {paginaObjNum} {paginaGen} R\n/F 4\n/Rect [0 0 0 0]\n>>\nendobj\n";
+    private static string FormatearObjetoWidget(
+        int objNum,
+        int sigObjNum,
+        int paginaObjNum,
+        int paginaGen,
+        ConstructorAparienciaFirmaPdf.RectanguloPdf? rectVisible = null,
+        int? numFormAp = null)
+    {
+        if (rectVisible is { } r && numFormAp is { } ap)
+        {
+            string rectTexto = string.Format(
+                CultureInfo.InvariantCulture,
+                "[{0:0.###} {1:0.###} {2:0.###} {3:0.###}]",
+                r.Llx, r.Lly, r.Urx, r.Ury);
+            return $"{objNum} 0 obj\n<<\n/Type /Annot\n/Subtype /Widget\n/FT /Sig\n" +
+                   $"/T {FormatearCadenaUnicode($"Firma-{Guid.NewGuid():N}")}\n" +
+                   $"/V {sigObjNum} 0 R\n/P {paginaObjNum} {paginaGen} R\n/F 132\n/Rect {rectTexto}\n/AP << /N {ap} 0 R >>\n>>\nendobj\n";
+        }
+
+        return $"{objNum} 0 obj\n<<\n/Type /Annot\n/Subtype /Widget\n/FT /Sig\n" +
+               $"/T {FormatearCadenaUnicode($"Firma-{Guid.NewGuid():N}")}\n" +
+               $"/V {sigObjNum} 0 R\n/P {paginaObjNum} {paginaGen} R\n/F 4\n/Rect [0 0 0 0]\n>>\nendobj\n";
+    }
 
     /// <summary>
     /// Codifica una cadena PDF como hexadecimal UTF-16BE con BOM
@@ -617,7 +746,7 @@ public static class PdfSignaturePlaceholder
         xref.Append("trailer\n<< /Size ").Append(maxObjNum + 1)
             .Append(" /Root ").Append(root.ObjNum).Append(' ').Append(root.Gen).Append(" R")
             .Append(" /Prev ").Append(prevStartXref)
-            .Append(" >>\nstartxref\n").Append(offsetXref).Append("\n%%EOF");
+            .Append(" >>\nstartxref\n").Append(offsetXref).Append("\n%%EOF\n");
         return Encoding.ASCII.GetBytes(xref.ToString());
     }
 
@@ -636,9 +765,13 @@ public static class PdfSignaturePlaceholder
         int offsetHexInicio = posContenido + 1; // saltar el '<'
         int longitudHex = CapacidadCmsBytes * 2;
         int offsetHexFin = offsetHexInicio + longitudHex; // posición del '>'
+        int offsetDespuesDeContents = offsetHexFin + 1; // justo después del '>'
 
+        // ISO 32000-1 §12.8.1: el /ByteRange DEBE excluir el string hexadecimal
+        // completo de /Contents INCLUYENDO sus delimitadores '<' y '>'
+        // ([0, posContenido, offsetHexFin + 1, longitudTotal - (offsetHexFin + 1)]).
         long longitudTotal = pdfConHueco.LongLength;
-        long[] valores = { 0, offsetHexInicio, offsetHexFin, longitudTotal - offsetHexFin };
+        long[] valores = { 0, posContenido, offsetDespuesDeContents, longitudTotal - offsetDespuesDeContents };
 
         var byteRangeTexto = new StringBuilder("[");
         for (int i = 0; i < valores.Length; i++)
@@ -655,10 +788,10 @@ public static class PdfSignaturePlaceholder
 
         Array.Copy(byteRangeFinal, 0, pdfConHueco, posByteRange, byteRangeFinal.Length);
 
-        int longitudSegundoTramo = (int)(longitudTotal - offsetHexFin);
-        byte[] contenidoCubierto = new byte[offsetHexInicio + longitudSegundoTramo];
-        Buffer.BlockCopy(pdfConHueco, 0, contenidoCubierto, 0, offsetHexInicio);
-        Buffer.BlockCopy(pdfConHueco, offsetHexFin, contenidoCubierto, offsetHexInicio, longitudSegundoTramo);
+        int longitudSegundoTramo = (int)(longitudTotal - offsetDespuesDeContents);
+        byte[] contenidoCubierto = new byte[posContenido + longitudSegundoTramo];
+        Buffer.BlockCopy(pdfConHueco, 0, contenidoCubierto, 0, posContenido);
+        Buffer.BlockCopy(pdfConHueco, offsetDespuesDeContents, contenidoCubierto, posContenido, longitudSegundoTramo);
 
         return new ResultadoPreparacionPades(pdfConHueco, contenidoCubierto, offsetHexInicio, longitudHex);
     }

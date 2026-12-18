@@ -1,6 +1,9 @@
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Org.BouncyCastle.Asn1;
 using Org.BouncyCastle.Asn1.Cms;
+using Org.BouncyCastle.Asn1.Ess;
+using Org.BouncyCastle.Asn1.Nist;
 using Org.BouncyCastle.Asn1.Pkcs;
 using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Cms;
@@ -60,7 +63,27 @@ public static class CmsBuilder
         var algoritmoFirma = new AlgorithmIdentifier(PkcsObjectIdentifiers.Sha256WithRsaEncryption, DerNull.Instance);
         ISignatureFactory fabricaFirma = new FirmadorExternoFactory(algoritmoFirma, firmarRsaPkcs1);
 
+        // ETSI EN 319 142-1 §6.3 (PAdES-B-B / ETSI.CAdES.detached):
+        // 1) Es OBLIGATORIO incluir el atributo firmado id-aa-signingCertificateV2
+        //    (RFC 5035, OID 1.2.840.113549.1.9.16.2.47) con el hash SHA-256 del
+        //    certificado firmante y su IssuerSerial.
+        // 2) En PAdES-B-B NO debe incluirse el atributo PKCS#9 signing-time en
+        //    SignedAttributes (la fecha declarada va en /M del diccionario /Sig).
+        byte[] hashCert = SHA256.HashData(certificadoFirmante.RawData);
+        var issuerSerial = new IssuerSerial(
+            new GeneralNames(new GeneralName(certificadoBc.IssuerDN)),
+            new DerInteger(certificadoBc.SerialNumber));
+        var essCertIdV2 = new EssCertIDv2(
+            new AlgorithmIdentifier(NistObjectIdentifiers.IdSha256),
+            hashCert,
+            issuerSerial);
+        var attrSigningCertV2 = new Org.BouncyCastle.Asn1.Cms.Attribute(
+            PkcsObjectIdentifiers.IdAASigningCertificateV2,
+            new DerSet(new SigningCertificateV2(new[] { essCertIdV2 })));
+
+        var generadorAtributosFirmados = new GeneradorAtributosPades(attrSigningCertV2);
         var generadorSignerInfo = new SignerInfoGeneratorBuilder()
+            .WithSignedAttributeGenerator(generadorAtributosFirmados)
             .Build(fabricaFirma, certificadoBc);
         generador.AddSignerInfoGenerator(generadorSignerInfo);
 
@@ -165,5 +188,18 @@ public static class CmsBuilder
         }
 
         public int GetMaxResultLength() => valor.Length;
+    }
+
+    private sealed class GeneradorAtributosPades(Org.BouncyCastle.Asn1.Cms.Attribute signingCertV2)
+        : DefaultSignedAttributeTableGenerator
+    {
+        public override Org.BouncyCastle.Asn1.Cms.AttributeTable GetAttributes(IDictionary<CmsAttributeTableParameter, object> parameters)
+        {
+            var tabla = base.GetAttributes(parameters);
+            // ETSI EN 319 142-1 §6.3: quitar signing-time y agregar signing-certificate-v2.
+            return tabla
+                .Remove(CmsAttributes.SigningTime)
+                .Add(signingCertV2.AttrType, signingCertV2.AttrValues[0]);
+        }
     }
 }

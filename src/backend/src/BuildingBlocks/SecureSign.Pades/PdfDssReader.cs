@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -62,10 +63,12 @@ public static class PdfDssReader
         {
             if (!mapa.TryGetValue(num, out var entrada)) continue;
 
-            // El contenido es DER binario: se corta por /Length, nunca buscando "endobj"/"endstream"
+            // El contenido es DER binario (crudo o comprimido con /FlateDecode):
+            // se corta por /Length, nunca buscando "endobj"/"endstream"
             // (podrían aparecer por casualidad dentro de los bytes).
             int inicioObjeto = (int)entrada.Offset;
-            var longitud = Regex.Match(texto.Substring(inicioObjeto, Math.Min(200, texto.Length - inicioObjeto)), @"/Length\s+(\d+)");
+            string cabecera = texto.Substring(inicioObjeto, Math.Min(256, texto.Length - inicioObjeto));
+            var longitud = Regex.Match(cabecera, @"/Length\s+(\d+)");
             int idxStream = texto.IndexOf("stream\n", inicioObjeto, StringComparison.Ordinal);
             if (!longitud.Success || idxStream < 0) continue;
 
@@ -73,8 +76,19 @@ public static class PdfDssReader
             int largo = int.Parse(longitud.Groups[1].Value);
             if (inicioContenido + largo > texto.Length) continue;
 
-            resultado.Add(Encoding.Latin1.GetBytes(texto.Substring(inicioContenido, largo)));
+            byte[] crudo = Encoding.Latin1.GetBytes(texto.Substring(inicioContenido, largo));
+            bool esFlate = cabecera.Contains("/FlateDecode", StringComparison.Ordinal);
+            resultado.Add(esFlate ? DescomprimirFlate(crudo) : crudo);
         }
         return resultado;
+    }
+
+    private static byte[] DescomprimirFlate(byte[] datos)
+    {
+        using var entrada = new MemoryStream(datos);
+        using var zlib = new ZLibStream(entrada, CompressionMode.Decompress);
+        using var salida = new MemoryStream();
+        zlib.CopyTo(salida);
+        return salida.ToArray();
     }
 }

@@ -24,6 +24,7 @@ const estado = {
     paginaActual: 1,
     totalPaginas: 1,
     posicion: null, // { numeroPagina, x, y, ancho, alto } normalizado 0..1
+    imagenSelloDataUrl: null, // Data URL PNG/JPG opcional para el lado izquierdo del sello
   },
   lote: {
     pendientes: [],
@@ -325,13 +326,45 @@ function dibujarCajaEnCanvas(xNormalizado, yNormalizado) {
   caja.style.height = `${alto * canvas.height}px`;
   caja.style.display = "flex";
   caja.style.alignItems = "center";
-  caja.style.justifyContent = "center";
+  caja.style.justifyContent = "flex-start";
+  caja.style.gap = "6px";
+  caja.style.padding = "3px 5px";
+  caja.style.overflow = "hidden";
+  actualizarContenidoCajaPreview();
 
   estado.individual.posicion = { numeroPagina: estado.individual.paginaActual, x, y, ancho, alto };
   document.getElementById("posicionActual").textContent =
     `Página ${estado.individual.paginaActual}, x=${x.toFixed(2)}, y=${y.toFixed(2)}, ancho=${ancho.toFixed(2)}, alto=${alto.toFixed(2)}`;
   document.getElementById("btnGuardarPosicion").disabled = false;
 }
+
+function actualizarContenidoCajaPreview() {
+  const caja = document.getElementById("cajaFirma");
+  const razon = (document.getElementById("selloRazon")?.value || "Soy el autor del documento").trim();
+  const imgHtml = estado.individual.imagenSelloDataUrl
+    ? `<img src="${estado.individual.imagenSelloDataUrl}" style="max-height:90%;max-width:30%;object-fit:contain;flex-shrink:0;" alt="logo">`
+    : "";
+  caja.innerHTML = `${imgHtml}<div style="font-size:9px;line-height:1.2;text-align:left;overflow:hidden;"><b>Firmado digitalmente</b><br>${razon}</div>`;
+}
+
+document.getElementById("selloImagen")?.addEventListener("change", (e) => {
+  const archivo = e.target.files?.[0];
+  if (!archivo) {
+    estado.individual.imagenSelloDataUrl = null;
+    if (estado.individual.posicion) actualizarContenidoCajaPreview();
+    return;
+  }
+  const lector = new FileReader();
+  lector.onload = () => {
+    estado.individual.imagenSelloDataUrl = typeof lector.result === "string" ? lector.result : null;
+    if (estado.individual.posicion) actualizarContenidoCajaPreview();
+  };
+  lector.readAsDataURL(archivo);
+});
+
+document.getElementById("selloRazon")?.addEventListener("input", () => {
+  if (estado.individual.posicion) actualizarContenidoCajaPreview();
+});
 
 document.getElementById("canvasPdf").addEventListener("click", (evento) => {
   const canvas = document.getElementById("canvasPdf");
@@ -464,10 +497,22 @@ document.getElementById("btnFirmarConFirmadorLocal").addEventListener("click", a
     "Firmador Local detectado — revisa la ventana que se abrió para elegir tu certificado e ingresar tu PIN.", "info");
 
   try {
+    const pos = estado.individual.posicion;
+    const razon = (document.getElementById("selloRazon")?.value || "Soy el autor del documento").trim();
+    const selloVisual = pos ? {
+      numeroPagina: pos.numeroPagina,
+      x: pos.x,
+      y: pos.y,
+      ancho: pos.ancho,
+      alto: pos.alto,
+      razon,
+      imagenBase64: estado.individual.imagenSelloDataUrl || null,
+    } : null;
+
     const respuesta = await fetch(`${urlServicioLocal()}/firmar`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ gatewayUrl: estado.gatewayUrl, ticket }),
+      body: JSON.stringify({ gatewayUrl: estado.gatewayUrl, ticket, selloVisual }),
     });
     const resultado = await respuesta.json();
 

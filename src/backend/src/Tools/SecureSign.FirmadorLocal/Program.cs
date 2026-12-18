@@ -183,7 +183,17 @@ internal static class Program
     /// 3 llamadas al backend (este proceso nunca verifica su firma — eso lo
     /// hace el backend, que es quien realmente la conoce; ver ClaimsTicket).
     /// </param>
-    internal sealed record ParametrosFirma(string GatewayUrl, string Ticket);
+    internal sealed record ConfiguracionSelloVisual(
+        int? NumeroPagina,
+        double? X,
+        double? Y,
+        double? Ancho,
+        double? Alto,
+        string? Razon,
+        string? Ubicacion,
+        string? ImagenBase64);
+
+    internal sealed record ParametrosFirma(string GatewayUrl, string Ticket, ConfiguracionSelloVisual? SelloVisual = null);
 
     internal sealed record ResultadoFirma(bool Ok, string Mensaje, JsonElement? Datos);
 
@@ -220,9 +230,34 @@ internal static class Program
     internal static ParametrosFirma ParsearParametrosDesdeCuerpoJson(string json) =>
         ParametrosDesdeJson(JsonSerializer.Deserialize<JsonElement>(json));
 
-    private static ParametrosFirma ParametrosDesdeJson(JsonElement doc) => new(
-        doc.GetProperty("gatewayUrl").GetString()!,
-        doc.GetProperty("ticket").GetString()!);
+    private static ParametrosFirma ParametrosDesdeJson(JsonElement doc)
+    {
+        ConfiguracionSelloVisual? sello = null;
+        if (doc.TryGetProperty("selloVisual", out var sv) && sv.ValueKind == JsonValueKind.Object)
+        {
+            static int? LeerInt(JsonElement el, string k) =>
+                el.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : null;
+            static double? LeerDouble(JsonElement el, string k) =>
+                el.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+            static string? LeerString(JsonElement el, string k) =>
+                el.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+            sello = new ConfiguracionSelloVisual(
+                LeerInt(sv, "numeroPagina"),
+                LeerDouble(sv, "x"),
+                LeerDouble(sv, "y"),
+                LeerDouble(sv, "ancho"),
+                LeerDouble(sv, "alto"),
+                LeerString(sv, "razon"),
+                LeerString(sv, "ubicacion"),
+                LeerString(sv, "imagenBase64"));
+        }
+
+        return new(
+            doc.GetProperty("gatewayUrl").GetString()!,
+            doc.GetProperty("ticket").GetString()!,
+            sello);
+    }
 
     /// <summary>Decodifica (sin verificar firma — ver ClaimsTicket) el payload de un JWT.</summary>
     internal static ClaimsTicket DecodificarTicket(string jwt)
@@ -343,10 +378,20 @@ internal static class Program
         if (esPdf)
         {
             using var certificadoParaNombre = new X509Certificate2(certDer);
-            nombreFirmante = certificadoParaNombre.GetNameInfo(X509NameType.SimpleName, false);
+            nombreFirmante = ExtraerNombreLegible(certificadoParaNombre);
+            string? numeroDocumento = ExtraerNumeroDocumento(certificadoParaNombre);
+            string? codigoVerificacion = estado.TryGetProperty("codigoVerificacionPublico", out var cvEl) && cvEl.ValueKind == JsonValueKind.String
+                ? cvEl.GetString()
+                : null;
+            string razonEfectiva = !string.IsNullOrWhiteSpace(parametros.SelloVisual?.Razon)
+                ? parametros.SelloVisual!.Razon!.Trim()
+                : "Soy el autor del documento";
+            AparienciaFirmaVisual? apariencia = ResolverAparienciaVisual(
+                parametros.SelloVisual, estado, ticket.FlujoId, razonEfectiva, numeroDocumento, codigoVerificacion);
+
             try
             {
-                preparadoPades = PdfSignaturePlaceholder.Preparar(contenido, nombreFirmante, "Firma electrónica", DateTimeOffset.UtcNow);
+                preparadoPades = PdfSignaturePlaceholder.Preparar(contenido, nombreFirmante, razonEfectiva, DateTimeOffset.UtcNow, apariencia);
             }
             catch (Exception ex)
             {
@@ -399,6 +444,112 @@ internal static class Program
         else MostrarExito();
 
         return new ResultadoFirma(true, "Documento firmado correctamente.", JsonSerializer.Deserialize<JsonElement>(textoRespuesta));
+    }
+
+    // ---------- Apariencia visual del sello embebido dentro de /Sig PAdES ----------
+
+    private static AparienciaFirmaVisual? ResolverAparienciaVisual(
+        ConfiguracionSelloVisual? selloParam,
+        JsonElement estadoSolicitud,
+        string flujoId,
+        string razon,
+        string? numeroDocumento,
+        string? codigoVerificacion)
+    {
+        int? numPag = selloParam?.NumeroPagina;
+        double? x = selloParam?.X;
+        double? y = selloParam?.Y;
+        double? ancho = selloParam?.Ancho;
+        double? alto = selloParam?.Alto;
+
+        // Si el navegador no envió coordenadas directas, intentar leer la posición guardada en el flujo en backend.
+        if ((x is null || y is null || ancho is null || alto is null) &&
+            estadoSolicitud.TryGetProperty("firmantes", out var firmantes) &&
+            firmantes.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var f in firmantes.EnumerateArray())
+            {
+                if (f.TryGetProperty("flujoFirmaId", out var fid) &&
+                    string.Equals(fid.GetString(), flujoId, StringComparison.OrdinalIgnoreCase) &&
+                    f.TryGetProperty("posicion", out var pos) &&
+                    pos.ValueKind == JsonValueKind.Object)
+                {
+                    numPag ??= pos.TryGetProperty("numeroPagina", out var np) ? np.GetInt32() : 1;
+                    x ??= pos.TryGetProperty("x", out var px) ? px.GetDouble() : null;
+                    y ??= pos.TryGetProperty("y", out var py) ? py.GetDouble() : null;
+                    ancho ??= pos.TryGetProperty("ancho", out var pa) ? pa.GetDouble() : null;
+                    alto ??= pos.TryGetProperty("alto", out var ph) ? ph.GetDouble() : null;
+                    break;
+                }
+            }
+        }
+
+        if (x is null || y is null || ancho is null || alto is null)
+            return null;
+
+        byte[]? imagenBytes = null;
+        if (!string.IsNullOrWhiteSpace(selloParam?.ImagenBase64))
+        {
+            try
+            {
+                string b64 = selloParam!.ImagenBase64!;
+                int coma = b64.IndexOf(',');
+                if (coma >= 0) b64 = b64[(coma + 1)..];
+                imagenBytes = Convert.FromBase64String(b64);
+            }
+            catch { imagenBytes = null; }
+        }
+        else if (Environment.GetEnvironmentVariable("SECURESIGN_SELLO_IMAGEN") is { Length: > 0 } rutaImg && File.Exists(rutaImg))
+        {
+            try { imagenBytes = File.ReadAllBytes(rutaImg); }
+            catch { imagenBytes = null; }
+        }
+
+        return new AparienciaFirmaVisual(
+            NumeroPagina: Math.Max(1, numPag ?? 1),
+            X: x.Value,
+            Y: y.Value,
+            Ancho: ancho.Value,
+            Alto: alto.Value,
+            Razon: razon,
+            Ubicacion: selloParam?.Ubicacion,
+            NumeroDocumento: numeroDocumento,
+            CodigoVerificacion: codigoVerificacion,
+            ImagenIzquierdaBytes: imagenBytes);
+    }
+
+    private static string ExtraerNombreLegible(X509Certificate2 cert)
+    {
+        var atributos = ParsearAtributosSubject(cert.Subject);
+        if (atributos.TryGetValue("G", out var nombres) && atributos.TryGetValue("SN", out var apellidos))
+            return $"{nombres} {apellidos}".Trim().ToUpperInvariant();
+        if (atributos.TryGetValue("GIVENNAME", out var gn) && atributos.TryGetValue("SURNAME", out var sn))
+            return $"{gn} {sn}".Trim().ToUpperInvariant();
+        return cert.GetNameInfo(X509NameType.SimpleName, false);
+    }
+
+    private static string? ExtraerNumeroDocumento(X509Certificate2 cert)
+    {
+        var atributos = ParsearAtributosSubject(cert.Subject);
+        if (!atributos.TryGetValue("SERIALNUMBER", out var serial) || string.IsNullOrWhiteSpace(serial))
+            return null;
+        int guion = serial.IndexOf('-');
+        return guion >= 0 && guion + 1 < serial.Length ? serial[(guion + 1)..].Trim() : serial.Trim();
+    }
+
+    private static Dictionary<string, string> ParsearAtributosSubject(string subject)
+    {
+        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string parte in subject.Split(','))
+        {
+            int eq = parte.IndexOf('=');
+            if (eq <= 0) continue;
+            string k = parte[..eq].Trim();
+            string v = parte[(eq + 1)..].Trim().Trim('"');
+            if (!string.IsNullOrEmpty(k) && !dict.ContainsKey(k))
+                dict[k] = v;
+        }
+        return dict;
     }
 
     // ---------- Sello de tiempo RFC 3161 (PAdES-T, ver RUNBOOK.md 12.14) ----------

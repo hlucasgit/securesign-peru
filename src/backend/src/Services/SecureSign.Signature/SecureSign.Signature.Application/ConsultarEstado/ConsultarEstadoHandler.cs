@@ -29,5 +29,10 @@ public sealed class ConsultarEstadoHandler(ISolicitudFirmaRepository repositorio
         solicitud.DocumentoId,
         solicitud.Estado.ToString(),
         solicitud.CodigoVerificacionPublico,
-        solicitud.Flujos.Select(f => new FlujoEstadoDto(f.Id, f.FirmanteUsuarioId, f.OrdenFirma, f.Estado.ToString())).ToList());
+        solicitud.Flujos.Select(f => new FlujoEstadoDto(
+            f.Id,
+            f.FirmanteUsuarioId,
+            f.OrdenFirma,
+            f.Estado.ToString(),
+            f.Posicion is { } p ? new PosicionFirmaDto(p.NumeroPagina, p.X, p.Y, p.Ancho, p.Alto) : null)).ToList());
 }

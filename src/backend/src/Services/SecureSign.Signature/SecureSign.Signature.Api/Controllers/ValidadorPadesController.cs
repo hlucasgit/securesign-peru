@@ -19,11 +19,12 @@ namespace SecureSign.Signature.Api.Controllers;
 [Route("api/validador")]
 public sealed class ValidadorPadesController(ISender mediator) : ControllerBase
 {
-    private const long TamanoMaximoBytes = 50 * 1024 * 1024;
+    private const long TamanoMaximoBytes = 100 * 1024 * 1024;
 
     /// <summary>POST /api/validador/pdf (multipart/form-data, campo "documento") — devuelve el expediente completo de validación de cada firma /Sig del PDF.</summary>
     [HttpPost("pdf")]
     [RequestSizeLimit(TamanoMaximoBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = TamanoMaximoBytes)]
     public async Task<IActionResult> ValidarPdf(IFormFile documento, CancellationToken ct)
     {
         if (documento.Length == 0)

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -53,7 +54,16 @@ public sealed class PdfDssWriterTests
         Assert.True(idxStream >= 0, $"El objeto {objNum} no tiene 'stream'.");
         int inicioContenido = idxStream + "stream\n".Length;
 
-        return pdf[inicioContenido..(inicioContenido + longitud)];
+        byte[] crudo = pdf[inicioContenido..(inicioContenido + longitud)];
+        string cabecera = texto[idxObj..idxStream];
+        if (!cabecera.Contains("/FlateDecode", StringComparison.Ordinal))
+            return crudo;
+
+        using var entrada = new MemoryStream(crudo);
+        using var zlib = new ZLibStream(entrada, CompressionMode.Decompress);
+        using var salida = new MemoryStream();
+        zlib.CopyTo(salida);
+        return salida.ToArray();
     }
 
     private static string ExtraerTextoDss(byte[] pdf)

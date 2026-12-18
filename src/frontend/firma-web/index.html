@@ -276,6 +276,14 @@
             <label>Alto del recuadro (% de la página)</label>
             <input type="range" id="altoCaja" min="4" max="25" value="8">
           </div>
+          <div>
+            <label>Motivo / razón de firma</label>
+            <input id="selloRazon" value="Soy el autor del documento" placeholder="Soy el autor del documento">
+          </div>
+          <div>
+            <label>Imagen / logo izquierdo del sello (PNG o JPG, opcional)</label>
+            <input type="file" id="selloImagen" accept="image/png,image/jpeg">
+          </div>
           <div id="posicionActual" class="ayuda">Sin posición elegida todavía.</div>
         </div>
       </div>
@@ -296,8 +304,8 @@
       </div>
       <div id="mensajeFirmaIndividual"></div>
       <div id="accionesPostFirma" style="display:none">
-        <button class="accion secundario" id="btnDescargarFirmado">Descargar documento firmado</button>
-        <button class="accion secundario" id="btnDescargarVisual">Descargar con sello visual (solo PDF)</button>
+        <button class="accion" id="btnDescargarFirmado">Descargar documento firmado (PDF PAdES)</button>
+        <button class="accion secundario" id="btnDescargarVisual">Descargar solo vista estampada (sin firma PAdES)</button>
         <button class="accion secundario" id="btnVerValidacion">Ver validación pública</button>
       </div>
     </div>
@@ -352,6 +360,6 @@
 
 </main>
 
-<script src="app.js"></script>
+<script src="app.js?v=1.0.3"></script>
 </body>
 </html>

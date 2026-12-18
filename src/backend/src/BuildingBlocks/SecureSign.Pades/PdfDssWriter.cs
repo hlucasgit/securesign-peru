@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -139,6 +140,8 @@ public static class PdfDssWriter
         objetosNuevos.Add((rootNum, rootGen, textoCatalogoMutado));
 
         var sb = new StringBuilder();
+        if (pdfFirmado.Length > 0 && pdfFirmado[^1] is not (byte)'\n' and not (byte)'\r')
+            sb.Append('\n');
         var offsetsPorObjeto = new List<(int ObjNum, int Gen, long Offset)>();
         foreach (var (num, gen, textoObjeto) in objetosNuevos)
         {
@@ -161,14 +164,26 @@ public static class PdfDssWriter
         return resultado;
     }
 
-    /// <summary>Objeto stream binario mínimo (solo <c>/Length</c>) — el contenido es DER crudo, nunca hex-codificado (a diferencia de <c>/Contents</c> de la firma, aquí no hace falta interoperar con ese convenio).</summary>
+    /// <summary>Objeto stream binario comprimido con <c>/FlateDecode</c> (zlib RFC 1950, ISO 32000-1 §7.4.4) cuando reduce tamaño; si no, DER crudo sin filtro.</summary>
     private static string FormatearObjetoStream(int objNum, byte[] contenido)
     {
+        byte[] comprimido = ComprimirFlate(contenido);
+        bool usarFlate = comprimido.Length < contenido.Length;
+        byte[] datos = usarFlate ? comprimido : contenido;
+        string filtro = usarFlate ? " /Filter /FlateDecode" : "";
         // Latin1 es biyectivo byte<->char en 0-255 — el mismo truco que usa
         // todo este archivo para tratar el PDF completo (incluido contenido
         // binario) como una sola cadena de texto sin perder ni un byte.
-        string cuerpo = Encoding.Latin1.GetString(contenido);
-        return $"{objNum} 0 obj\n<< /Length {contenido.Length} >>\nstream\n{cuerpo}\nendstream\nendobj";
+        string cuerpo = Encoding.Latin1.GetString(datos);
+        return $"{objNum} 0 obj\n<< /Length {datos.Length}{filtro} >>\nstream\n{cuerpo}\nendstream\nendobj";
+    }
+
+    private static byte[] ComprimirFlate(byte[] datos)
+    {
+        using var salida = new MemoryStream();
+        using (var zlib = new ZLibStream(salida, CompressionLevel.Optimal, leaveOpen: true))
+            zlib.Write(datos, 0, datos.Length);
+        return salida.ToArray();
     }
 
     private static string FormatearRefs(IReadOnlyList<(int Num, int Gen)> refs) =>

@@ -177,10 +177,20 @@ public sealed class FirmarLocalHandler(
             // aborta la firma real por un fallo de esta mejora.
             try
             {
+                // ETSI PAdES-LT: basta una prueba de revocación válida (OCSP o CRL).
+                // Cuando ya existe una respuesta OCSP firmada (~2 KB), no se embebe
+                // además la CRL completa de la CA (la de RENIEC supera 36 MB), lo que
+                // mantiene el PDF firmado liviano (~50-80 KB) igual que Firma Perú.
+                // Si la CA no devolvió OCSP, se usa la CRL como respaldo (comprimida
+                // con FlateDecode en PdfDssWriter).
+                var largoPlazo = confianzaCertificado.MaterialLargoPlazo;
+                byte[]? crlParaDss = largoPlazo.OcspRespuestaDer is { Length: > 0 }
+                    ? null
+                    : largoPlazo.CrlDer;
                 var material = new MaterialDss(
-                    confianzaCertificado.MaterialLargoPlazo.CadenaCertificadosDer,
-                    confianzaCertificado.MaterialLargoPlazo.CrlDer,
-                    confianzaCertificado.MaterialLargoPlazo.OcspRespuestaDer);
+                    largoPlazo.CadenaCertificadosDer,
+                    crlParaDss,
+                    largoPlazo.OcspRespuestaDer);
                 // El CMS ya se extrajo y se verificó como válido arriba
                 // (verificacionPades.Valido) — reusarlo evita repetir la
                 // verificación criptográfica RSA completa del PDF una

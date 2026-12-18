@@ -3,6 +3,14 @@ using SecureSign.Shared.Auth;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Un PDF PAdES-LT/LTA firmado con DNIe real embebe la CRL completa de RENIEC
+// (~36 MB al 2026-12-10), superando el límite por defecto de Kestrel (30 MB).
+// Cada servicio downstream impone su propio [RequestSizeLimit] por endpoint.
+builder.WebHost.ConfigureKestrel(opciones =>
+{
+    opciones.Limits.MaxRequestBodySize = 100 * 1024 * 1024;
+});
+
 // Secretos entregados como archivos (Docker/Kubernetes secrets) — precedencia máxima, ver RUNBOOK.md 12.30.
 builder.Configuration.AddSecureSignSecretosDeArchivo();
 

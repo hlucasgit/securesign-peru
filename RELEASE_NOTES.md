@@ -1,13 +1,27 @@
-# SecureSign SFD 1.0.2 — Release Candidate
+# SecureSign SFD 1.0.3 — Release Candidate
 
-**Fecha**: 2026-12-10
-**Tag**: `securesign-sfd-v1.0.2`
+**Fecha**: 2026-12-17
+**Tag**: `securesign-sfd-v1.0.3`
 **Repositorio**: [hlucasgit/securesign-peru](https://github.com/hlucasgit/securesign-peru)
 **Rama base**: `release/1.0` (sincronizada con `main`)
-**Pruebas**: 299/299 unitarias en verde
+**Pruebas**: 303/303 unitarias en verde
 **Alcance de acreditación**: SecureSign SFD 1.0 — firma PAdES de usuario final mediante certificados en DNIe/token PKCS#11 (y certificado de archivo `.pfx`/`.p12` local), con la clave privada bajo control exclusivo del firmante (CAdES/XAdES independientes, SVA propio, firma remota centralizada y agente automatizado quedan fuera de este alcance v1.0).
 
-Detalle completo, hallazgo por hallazgo con comandos y salidas reales: [`src/backend/RUNBOOK.md`](src/backend/RUNBOOK.md) (73 secciones en §12). Estado de cumplimiento consolidado: [`docs/09-auditoria-final/matriz-final-cumplimiento.md`](docs/09-auditoria-final/matriz-final-cumplimiento.md) — 48/56 controles CUMPLE, 3 PARCIAL, 4 PENDIENTE, 1 NO APLICA.
+Detalle completo, hallazgo por hallazgo con comandos y salidas reales: [`src/backend/RUNBOOK.md`](src/backend/RUNBOOK.md) (74 secciones en §12). Estado de cumplimiento consolidado: [`docs/09-auditoria-final/matriz-final-cumplimiento.md`](docs/09-auditoria-final/matriz-final-cumplimiento.md) — 48/56 controles CUMPLE, 3 PARCIAL, 4 PENDIENTE, 1 NO APLICA.
+
+## Qué cambió desde 1.0.2
+
+Esta versión incorpora la validación de interoperabilidad real en verde ante la **Plataforma Nacional de Firma Digital — Firma Perú 1.1.0 (`gob.pe`, EU DSS 5.11.1)**, el sello visual embebido dentro del propio `/Sig` PAdES y la reducción de peso del PDF firmado (RUNBOOK 12.74):
+
+- **Cumplimiento estricto ISO 32000-1 / ETSI EN 319 142-1 validado en Firma Perú (`gob.pe`)**:
+  - `/ByteRange` corregido para excluir `<` y `>` de `/Contents` (ISO 32000-1 §12.8.1).
+  - Salto de línea `\n` garantizado tras `%%EOF` en todas las revisiones incrementales (evita `%%EOF15 0 obj` en parsers estrictos).
+  - `CmsBuilder` actualizado con `id-aa-signingCertificateV2` (`ESSCertIDv2` SHA-256) y sin `signing-time` en `SignedAttributes` (ETSI EN 319 142-1 §6.3).
+  - Verificado en vivo con DNIe físico (`FIR`) en el Validador oficial de Firma Perú (`gob.pe`): **`Resultado válido ✓` (`PAdES_BASELINE_T`)**.
+- **Reducción de peso PAdES-LT (37,9 MB → 80,6 KB)**: en `/DSS` se embebe la respuesta OCSP firmada (~2 KB) cuando está disponible (dejando la CRL solo como respaldo) y se comprimen los streams con `/Filter /FlateDecode`.
+- **Sello visual configurable embebido dentro del widget `/Sig` PAdES**: nuevo `AparienciaFirmaVisual` (100 % administrado, sin dependencias externas) con imagen PNG (con transparencia `/SMask`) o JPEG al lado izquierdo escalada al ancho/alto configurado, datos del firmante a la derecha y posición/página/motivo configurables en primera firma y cofirmas incrementales.
+- **Límite de 100 MB en Gateway y Validador PAdES**: protege contra CRLs grandes sin rechazo de Kestrel.
+- **Pruebas automatizadas**: 4 pruebas nuevas (`AparienciaFirmaVisualTests`), total **303/303 en verde**.
 
 ## Qué cambió desde 1.0.1
 
